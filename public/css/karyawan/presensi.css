@@ -1593,3 +1593,124 @@ body.dark-mode .shift-dd-item.active {
     background: var(--gold-pale);
     border-color: var(--gold);
 }
+
+/* ================================================================
+   PILIHAN SHIFT (tombol kiri-kanan, aktif = orange)
+   Dipakai oleh blok .shift-pick di presensi.blade.php
+   Nama class sengaja beda dari .shift-toggle lama supaya tidak bentrok.
+   ================================================================ */
+.shift-pick {
+    margin-top: 14px;
+    width: 100%;
+}
+.shift-pick-title {
+    font-weight: 800;
+    font-size: 13px;
+    margin-bottom: 8px;
+    color: var(--text);
+    text-align: center;
+}
+.shift-pick-row {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 10px;
+    width: 100%;
+}
+.shift-pick-btn {
+    -webkit-appearance: none;
+    appearance: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    width: 100%;
+    min-width: 0;
+    padding: 14px 8px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    font-family: inherit;
+    color: var(--text);
+    text-align: center;
+    cursor: pointer;
+    transition: 0.15s;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+.shift-pick-btn:hover {
+    border-color: var(--gold);
+}
+.shift-pick-btn:focus-visible {
+    outline: 2px solid var(--gold-deep);
+    outline-offset: 2px;
+}
+.shift-pick-label {
+    font-weight: 800;
+    font-size: 13px;
+}
+.shift-pick-time {
+    font-size: 11px;
+    color: var(--text-dim);
+}
+.shift-pick-btn.active {
+    background: var(--gold);
+    border-color: var(--gold);
+    color: #fff;
+}
+.shift-pick-btn.active .shift-pick-time {
+    color: rgba(255, 255, 255, 0.92);
+}
+
+/* Notif kalau submit tanpa pilih shift */
+.shift-pick-error {
+    display: none;
+    text-align: center;
+    margin-top: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--rust, #c0392b);
+}
+.shift-pick.invalid .shift-pick-error {
+    display: block;
+}
+.shift-pick.invalid .shift-pick-btn:not(.active) {
+    border-color: var(--rust, #c0392b);
+}
+.shift-pick.invalid .shift-pick-row {
+    animation: shiftPickShake 0.35s ease;
+}
+@keyframes shiftPickShake {
+    0%,
+    100% {
+        transform: translateX(0);
+    }
+    25% {
+        transform: translateX(-5px);
+    }
+    75% {
+        transform: translateX(5px);
+    }
+}
+
+/* HP: tetap kiri-kanan */
+@media (max-width: 600px) {
+    .shift-pick-row {
+        gap: 8px;
+    }
+    .shift-pick-btn {
+        padding: 12px 6px;
+    }
+}
+
+/* Mode gelap */
+body.dark-mode .shift-pick-btn {
+    background: var(--line-soft);
+    border-color: var(--line);
+}
+body.dark-mode .shift-pick-btn.active {
+    background: var(--gold);
+    border-color: var(--gold);
+    color: #fff;
+}

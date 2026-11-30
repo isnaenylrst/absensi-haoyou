@@ -6,52 +6,6 @@
     <link rel="stylesheet" href="{{ asset('css/karyawan/presensi.css') }}?v={{ filemtime(public_path('css/karyawan/presensi.css')) }}">
 
     <style>
-        .shift-dd { margin-top: 14px; }
-
-        .shift-dd .shift-dd-trigger {
-            -webkit-appearance: none !important;
-            appearance: none !important;
-            width: 100% !important;
-            display: flex !important;
-            align-items: center !important;
-            justify-content: space-between !important;
-            gap: 10px;
-            padding: 12px !important;
-            background: var(--paper, #fff) !important;
-            border: 1px solid var(--gold, #f5a623) !important;
-            border-radius: 11px !important;
-            font-family: inherit;
-            font-size: 14px;
-            color: var(--text, #22262b) !important;
-            text-align: center;
-            cursor: pointer;
-            touch-action: manipulation;
-            -webkit-tap-highlight-color: transparent;
-        }
-        .shift-dd .shift-dd-current { flex: 1; min-width: 0; padding-left: 16px; }
-        .shift-dd .shift-dd-label { font-weight: 800; font-size: 13px; }
-        .shift-dd .shift-dd-time { font-size: 11px; color: var(--text-dim, #6b7280); margin-top: 2px; }
-        .shift-dd .shift-dd-arrow { flex-shrink: 0; color: var(--gold-deep, #de8c0f); transition: transform .2s ease; }
-        .shift-dd.open .shift-dd-arrow { transform: rotate(180deg); }
-
-        .shift-dd .shift-dd-menu { display: none !important; flex-direction: column; gap: 8px; margin-top: 8px; }
-        .shift-dd.open .shift-dd-menu { display: flex !important; }
-
-        .shift-dd .shift-dd-item {
-            border: 1px solid var(--line, #edeef0);
-            background: var(--paper, #fff);
-            border-radius: 11px;
-            padding: 12px;
-            text-align: center;
-            cursor: pointer;
-            touch-action: manipulation;
-            -webkit-tap-highlight-color: transparent;
-        }
-        .shift-dd .shift-dd-item.active {
-            border-color: var(--gold, #f5a623);
-            background: var(--gold-pale, #fff4de);
-        }
-
         /* Navigasi riwayat per minggu */
         .week-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
         .week-nav-btn {
@@ -159,33 +113,27 @@
                     <input type="file" name="photo" id="photoInput" accept="image/*" style="display:none;" required>
                     <input type="hidden" name="latitude" id="latInput">
                     <input type="hidden" name="longitude" id="lngInput">
-                    <input type="hidden" name="shift_id" id="shiftInput" value="{{ $shifts->first()->id ?? '' }}">
+                    <input type="hidden" name="shift_id" id="shiftInput" value="{{ old('shift_id') }}">
 
-                    {{-- ===== PERUBAHAN 1: shift jadi dropdown kartu besar (kuning/putih) ===== --}}
-                    <div class="shift-dd" id="shiftDd">
-                        <button type="button" class="shift-dd-trigger" id="shiftDdTrigger" aria-haspopup="listbox" aria-expanded="false">
-                            <div class="shift-dd-current">
-                                <div class="shift-dd-label">Shift</div>
-                            </div>
-                            <svg class="shift-dd-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                                <path d="m6 9 6 6 6-6"/>
-                            </svg>
-                        </button>
-
-                        <div class="shift-dd-menu" id="shiftDdMenu" role="listbox">
+                    {{-- ===== Pilihan shift: tombol kiri-kanan, wajib dipilih dulu ===== --}}
+                    <div class="shift-pick" id="shiftPick">
+                        <div class="shift-pick-title">Pilih Shift</div>
+                        <div class="shift-pick-row" role="radiogroup" aria-label="Pilih shift">
                             @foreach ($shifts as $s)
-                                <div class="shift-dd-item {{ $loop->first ? 'active' : '' }}"
-                                     role="option"
-                                     data-shift-id="{{ $s->id }}"
-                                     data-label="{{ $s->name ?? 'Shift' }}"
-                                     data-time="{{ substr($s->start_time, 0, 5) }} – {{ substr($s->end_time, 0, 5) }}">
-                                    <div class="shift-dd-label">{{ $s->name ?? 'Shift' }}</div>
-                                    <div class="shift-dd-time">{{ substr($s->start_time, 0, 5) }} – {{ substr($s->end_time, 0, 5) }}</div>
-                                </div>
+                                @php $isSelected = (string) old('shift_id') === (string) $s->id; @endphp
+                                <button type="button"
+                                        class="shift-pick-btn {{ $isSelected ? 'active' : '' }}"
+                                        role="radio"
+                                        aria-checked="{{ $isSelected ? 'true' : 'false' }}"
+                                        data-shift-id="{{ $s->id }}">
+                                    <span class="shift-pick-label">{{ $s->name ?? 'Shift' }}</span>
+                                    <span class="shift-pick-time">{{ substr($s->start_time, 0, 5) }} – {{ substr($s->end_time, 0, 5) }}</span>
+                                </button>
                             @endforeach
                         </div>
+                        <div class="shift-pick-error" id="shiftPickError" role="alert">Belum pilih shift. Tekan salah satu shift dulu.</div>
                     </div>
-                    {{-- ===== akhir perubahan 1 ===== --}}
+                    {{-- ===== akhir pilihan shift ===== --}}
 
                     <div class="cam-btn-row">
                         <button type="button" id="btnCapture" class="btn btn-line">Ambil Foto</button>
@@ -399,42 +347,42 @@
     </div>
 
     <script>
-        // ===== PERUBAHAN 2: Pilih shift lewat dropdown kartu =====
+        // ===== Pilih shift lewat tombol kiri-kanan (wajib dipilih dulu) =====
         const shiftInput = document.getElementById('shiftInput');
-        const shiftDd = document.getElementById('shiftDd');
+        const shiftPick = document.getElementById('shiftPick');
 
-        if (shiftDd && shiftInput) {
-            const ddTrigger = document.getElementById('shiftDdTrigger');
-            const ddItems = shiftDd.querySelectorAll('.shift-dd-item');
+        if (shiftPick && shiftInput) {
+            const shiftBtns = shiftPick.querySelectorAll('.shift-pick-btn');
 
-            function setDropdown(open) {
-                shiftDd.classList.toggle('open', open);
-                ddTrigger.setAttribute('aria-expanded', open ? 'true' : 'false');
-            }
-
-            // Klik tulisan "Shift" = buka / tutup daftar
-            ddTrigger.addEventListener('click', (e) => {
-                e.stopPropagation();
-                setDropdown(!shiftDd.classList.contains('open'));
-            });
-
-            // Klik salah satu shift = jadi kuning + isi input hidden shift_id + daftar menutup
-            ddItems.forEach(item => {
-                item.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    ddItems.forEach(i => i.classList.remove('active'));
-                    item.classList.add('active');
-                    shiftInput.value = item.dataset.shiftId; // nilai yang dikirim ke server
-                    setDropdown(false);
+            shiftBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    shiftBtns.forEach(b => {
+                        b.classList.remove('active');
+                        b.setAttribute('aria-checked', 'false');
+                    });
+                    btn.classList.add('active');
+                    btn.setAttribute('aria-checked', 'true');
+                    shiftInput.value = btn.dataset.shiftId; // nilai yang dikirim ke server
+                    shiftPick.classList.remove('invalid');
                 });
             });
 
-            // Klik di luar dropdown = daftar menutup
-            document.addEventListener('click', (e) => {
-                if (!shiftDd.contains(e.target)) setDropdown(false);
-            });
+            // Cegah submit kalau shift belum ditekan, tampilkan notif
+            const camForm = document.getElementById('camForm');
+            if (camForm) {
+                camForm.addEventListener('submit', (e) => {
+                    if (shiftInput.value) return;
+
+                    e.preventDefault();
+                    shiftPick.classList.remove('invalid');
+                    void shiftPick.offsetWidth; // restart animasi
+                    shiftPick.classList.add('invalid');
+                    shiftPick.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    showToast('Belum pilih shift. Tekan salah satu shift dulu.');
+                });
+            }
         }
-        // ===== akhir perubahan 2 =====
+        // ===== akhir pilihan shift =====
 
         // ===== Kamera + GPS + Radar =====
         (function () {
