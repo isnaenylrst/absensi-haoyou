@@ -304,36 +304,40 @@
                         <th>Status</th>
                     </tr>
 
-                    @forelse ($weekAttendances as $a)
+                    @forelse ($weekDays as $day)
+                        @php
+                            $a = $day->attendance;
+                            $lateMinutes = (int) ($a->late_minutes ?? 0);
+                            $lateHours = intdiv($lateMinutes, 60);
+                            $remainingMinutes = $lateMinutes % 60;
+                            $lateText = [];
+
+                            if ($lateHours > 0) {
+                                $lateText[] = $lateHours . ' jam';
+                            }
+
+                            if ($remainingMinutes > 0) {
+                                $lateText[] = $remainingMinutes . ' menit';
+                            }
+                        @endphp
                         <tr>
-                            <td>{{ \Carbon\Carbon::parse($a->tanggal)->translatedFormat('D, d M') }}</td>
-                            <td>{{ $a->shift->name ?? '—' }}</td>
-                            <td class="mono">{{ $a->check_in?->format('H:i') ?? '—' }}</td>
-                            <td class="mono">{{ $a->check_out?->format('H:i') ?? '—' }}</td>
+                            <td>{{ $day->tanggal->translatedFormat('D, d M') }}</td>
+                            <td>{{ $a?->shift?->name ?? '—' }}</td>
+                            <td class="mono">{{ $a?->check_in?->format('H:i') ?? '—' }}</td>
+                            <td class="mono">{{ $a?->check_out?->format('H:i') ?? '—' }}</td>
                             <td>
-                                @if ($a->status === 'tepat_waktu')
-                                    <span class="badge badge-green">Tepat waktu</span>
-                                @elseif ($a->status === 'terlambat')
-                                    @php
-                                        $lateMinutes = (int) ($a->late_minutes ?? 0);
-                                        $lateHours = intdiv($lateMinutes, 60);
-                                        $remainingMinutes = $lateMinutes % 60;
-                                        $lateText = [];
-
-                                        if ($lateHours > 0) {
-                                            $lateText[] = $lateHours . ' jam';
-                                        }
-
-                                        if ($remainingMinutes > 0) {
-                                            $lateText[] = $remainingMinutes . ' menit';
-                                        }
-                                    @endphp
-
-                                    <span class="badge badge-rust">
-                                        Terlambat {{ implode(' ', $lateText) }}
-                                    </span>
+                                @if ($day->status === 'tepat_waktu')
+                                    <span class="badge badge-green">Hadir</span>
+                                @elseif ($day->status === 'terlambat')
+                                    <span class="badge badge-rust">Telat {{ implode(' ', $lateText) }}</span>
+                                @elseif ($day->status === 'tidak_checkout')
+                                    <span class="badge badge-rust">Tidak checkout</span>
+                                @elseif ($day->status === 'cuti')
+                                    <span class="badge badge-gray">Cuti{{ $day->keterangan ? ' · ' . $day->keterangan : '' }}</span>
+                                @elseif ($day->status === 'alpa')
+                                    <span class="badge badge-rust">Alpa</span>
                                 @else
-                                    <span class="badge badge-gray">—</span>
+                                    <span class="badge badge-gray">Libur{{ $day->libur ? ' · ' . $day->libur : '' }}</span>
                                 @endif
                             </td>
                         </tr>
