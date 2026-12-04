@@ -6,11 +6,14 @@ use App\Exceptions\AttendanceException;
 use App\Http\Controllers\Controller;
 use App\Models\Attendance;
 use App\Models\Employee;
+use App\Models\Holiday;
+use App\Models\LeaveRequest;
 use App\Models\Shift;
 use App\Services\AttendanceService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 
@@ -50,11 +53,7 @@ class PresensiController extends Controller
         $isCurrentWeek = $weekStart->isSameDay($thisWeek);
         $weeksAgo = (int) floor($thisWeek->diffInDays($weekStart, true) / 7);
 
-        $weekAttendances = Attendance::where('employee_id', $employee->id)
-            ->whereBetween('tanggal', [$weekStart->toDateString(), $weekEnd->toDateString()])
-            ->whereNotNull('shift_id')
-            ->orderByDesc('tanggal')
-            ->get();
+        $weekDays = $this->buildWeekDays($employee, $weekStart, $weekEnd);
 
         // Tombol "sebelumnya" hanya aktif kalau masih ada presensi di minggu-minggu sebelumnya
         $earliest = Attendance::where('employee_id', $employee->id)
@@ -71,7 +70,7 @@ class PresensiController extends Controller
             'employee' => $employee,
             'shifts' => $shifts,
             'todayAttendance' => $todayAttendance,
-            'weekAttendances' => $weekAttendances,
+            'weekDays' => $weekDays,
             'weekStart' => $weekStart,
             'weekEnd' => $weekEnd,
             'isCurrentWeek' => $isCurrentWeek,
@@ -79,6 +78,106 @@ class PresensiController extends Controller
             'prevWeek' => $prevWeek,
             'nextWeek' => $nextWeek,
         ]);
+    }
+
+    /**
+     * Riwayat satu minggu: record presensi + hari kerja tanpa presensi
+     * (cuti kalau ada izin disetujui, selain itu alpa) + baris libur.
+     * Hari ini & masa depan tanpa presensi tidak ditampilkan (belum bisa dinilai).
+     */
+    private function buildWeekDays(Employee $employee, Carbon $weekStart, Carbon $weekEnd): Collection
+    {
+        $hariIni = now()->toDateString();
+        $dari = $weekStart->toDateString();
+        $sampai = $weekEnd->toDateString();
+
+        $attendances = Attendance::with('shift')
+            ->where('employee_id', $employee->id)
+            ->whereBetween('tanggal', [$dari, $sampai])
+            ->where(fn ($q) => $q->whereNotNull('shift_id')->orWhere('manual_override', true))
+            ->get()
+            ->keyBy(fn ($a) => Carbon::parse($a->tanggal)->toDateString());
+
+        $holidays = Holiday::whereBetween('tanggal', [$dari, $sampai])
+            ->get()
+            ->mapWithKeys(fn (Holiday $h) => [$h->tanggal->toDateString() => $h->keterangan])
+            ->all();
+
+        $leaves = LeaveRequest::where('employee_id', $employee->id)
+            ->where('status', 'disetujui')
+            ->whereDate('start_date', '<=', $sampai)
+            ->whereDate('end_date', '>=', $dari)
+            ->get();
+
+        $rows = collect();
+
+        for ($tgl = $weekEnd->copy()->startOfDay(); $tgl->gte($weekStart); $tgl->subDay()) {
+            $key = $tgl->toDateString();
+            $attendance = $attendances->get($key);
+            $libur = $holidays[$key] ?? ($tgl->isSunday() ? 'Hari Minggu' : null);
+
+            if ($attendance) {
+                $rows->push((object) [
+                    'tanggal' => $tgl->copy(),
+                    'attendance' => $attendance,
+                    'status' => $this->resolveStatus($attendance, $key < $hariIni),
+                    'libur' => $libur,
+                    'keterangan' => null,
+                ]);
+                continue;
+            }
+
+            if ($key >= $hariIni) {
+                continue; // hari ini / masa depan, belum bisa dinilai
+            }
+
+            if ($libur !== null) {
+                $rows->push((object) [
+                    'tanggal' => $tgl->copy(),
+                    'attendance' => null,
+                    'status' => null,
+                    'libur' => $libur,
+                    'keterangan' => null,
+                ]);
+                continue;
+            }
+
+            $leave = $leaves->first(
+                fn ($lr) => $key >= Carbon::parse($lr->start_date)->toDateString()
+                    && $key <= Carbon::parse($lr->end_date)->toDateString()
+            );
+
+            $rows->push((object) [
+                'tanggal' => $tgl->copy(),
+                'attendance' => null,
+                'status' => $leave ? 'cuti' : 'alpa',
+                'libur' => null,
+                'keterangan' => $leave ? ucfirst(str_replace('_', ' ', (string) $leave->leave_type)) : null,
+            ]);
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Aturan status yang sama dengan halaman owner (JadwalKerjaController::resolveStatus).
+     * Kalau aturan di sana diubah, ubah di sini juga.
+     */
+    private function resolveStatus(Attendance $attendance, bool $sudahLewat): string
+    {
+        if ($attendance->manual_override) {
+            return $attendance->status ?? 'alpa';
+        }
+
+        if (! $attendance->check_in) {
+            return $sudahLewat ? 'alpa' : ($attendance->status ?? 'alpa');
+        }
+
+        if (! $attendance->check_out && $sudahLewat) {
+            return 'tidak_checkout';
+        }
+
+        return (int) ($attendance->late_minutes ?? 0) > 0 ? 'terlambat' : 'tepat_waktu';
     }
 
     /**

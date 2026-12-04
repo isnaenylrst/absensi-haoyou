@@ -697,8 +697,15 @@ class JadwalKerjaController extends Controller
 
     /**
      * Riwayat bulanan per karyawan tetap.
-     * Kalau $employeeId diisi, hanya karyawan itu yang dihitung dan 'detail' per tanggal
-     * (termasuk baris Hari Minggu / tanggal merah) ikut dibuat untuk halaman detail.
+     *
+     * Setiap tanggal dalam bulan dinilai satu per satu:
+     *  - ada record presensi          -> status efektif record (override manual dihormati)
+     *  - Minggu / tanggal merah       -> libur, tidak dihitung sebagai apa pun
+     *  - tanpa record + cuti disetujui -> cuti
+     *  - tanpa record, tanggal lewat  -> alpa (tidak melakukan absensi sama sekali)
+     *  - hari ini / masa depan        -> belum dinilai
+     *
+     * Kalau $employeeId diisi, 'detail' per tanggal ikut dibuat untuk halaman detail.
      */
     private function getRiwayatAbsensi(int $bulan, int $tahun, ?int $employeeId = null): Collection
     {
@@ -709,18 +716,18 @@ class JadwalKerjaController extends Controller
             ->orderBy('full_name')
             ->get();
 
+        $awalBulan = Carbon::create($tahun, $bulan, 1)->startOfMonth();
+        $akhirBulan = $awalBulan->copy()->endOfMonth();
+
         $attendancesBulanIni = Attendance::query()
-            ->whereYear('tanggal', $tahun)
-            ->whereMonth('tanggal', $bulan)
+            ->whereIn('employee_id', $employees->pluck('id'))
+            ->whereBetween('tanggal', [$awalBulan->toDateString(), $akhirBulan->toDateString()])
             ->with('shift')
             ->orderByDesc('tanggal')
             ->get()
             ->groupBy('employee_id');
 
-        // Pengajuan cuti/izin disetujui yang beririsan dengan bulan terpilih, untuk hitung "cuti".
-        $awalBulan = Carbon::create($tahun, $bulan, 1)->startOfMonth();
-        $akhirBulan = $awalBulan->copy()->endOfMonth();
-
+        // Pengajuan cuti/izin disetujui yang beririsan dengan bulan terpilih.
         $approvedLeavesByEmployee = LeaveRequest::query()
             ->where('status', 'disetujui')
             ->whereIn('employee_id', $employees->pluck('id'))
@@ -732,73 +739,93 @@ class JadwalKerjaController extends Controller
         $tanggalMerah = $this->getHolidayMap($awalBulan, $akhirBulan);
         $hariIni = now()->toDateString();
 
-        return $employees->map(function (Employee $employee) use ($attendancesBulanIni, $approvedLeavesByEmployee, $awalBulan, $akhirBulan, $hariIni, $tanggalMerah, $employeeId) {
-            $records = $attendancesBulanIni->get($employee->id, collect());
+        return $employees->map(function (Employee $employee) use (
+            $attendancesBulanIni, $approvedLeavesByEmployee, $awalBulan, $akhirBulan,
+            $hariIni, $tanggalMerah, $employeeId
+        ) {
+            $recordsByDate = $attendancesBulanIni
+                ->get($employee->id, collect())
+                ->groupBy(fn (Attendance $a) => Carbon::parse($a->tanggal)->toDateString());
 
-            // Status memakai status efektif (bukan status mentah di DB),
-            // supaya "tidak_checkout" ikut terhitung.
-            $detailAbsen = $records->map(function (Attendance $attendance) use ($hariIni, $tanggalMerah) {
-                $tanggal = Carbon::parse($attendance->tanggal);
+            $leaves = $approvedLeavesByEmployee->get($employee->id, collect());
 
-                return (object) [
-                    'tanggal' => $tanggal,
-                    'jam_masuk' => $attendance->check_in,
-                    'jam_keluar' => $attendance->check_out,
-                    'status' => $this->effectiveStatus($attendance, $hariIni),
-                    'jadwal' => $attendance->shift?->name ?? '—',
-                    'libur' => $this->labelLibur($tanggal, $tanggalMerah),
-                ];
-            });
+            $hari = collect();
 
-            // Detail per tanggal hanya dibuat untuk halaman detail satu karyawan.
-            // Hari Minggu & tanggal merah yang tidak ada record presensinya tetap dicatat
-            // (baris merah).
-            $detail = collect();
-            if ($employeeId !== null) {
-                $tanggalAdaRecord = $detailAbsen->map(fn ($d) => $d->tanggal->toDateString())->all();
-                $barisLibur = collect();
-                for ($tgl = $awalBulan->copy(); $tgl->lte($akhirBulan); $tgl->addDay()) {
-                    $label = $this->labelLibur($tgl, $tanggalMerah);
+            for ($tgl = $awalBulan->copy(); $tgl->lte($akhirBulan); $tgl->addDay()) {
+                $key = $tgl->toDateString();
+                $labelLibur = $this->labelLibur($tgl, $tanggalMerah);
+                $attendance = $recordsByDate->get($key)?->first();
 
-                    if ($label !== null && ! in_array($tgl->toDateString(), $tanggalAdaRecord, true)) {
-                        $barisLibur->push((object) [
-                            'tanggal' => $tgl->copy(),
-                            'jam_masuk' => null,
-                            'jam_keluar' => null,
-                            'status' => null,
-                            'jadwal' => '—',
-                            'libur' => $label,
-                        ]);
-                    }
+                // 1) Ada record presensi: pakai status efektifnya.
+                if ($attendance) {
+                    $hari->push((object) [
+                        'tanggal' => $tgl->copy(),
+                        'jam_masuk' => $attendance->check_in,
+                        'jam_keluar' => $attendance->check_out,
+                        'status' => $this->effectiveStatus($attendance, $hariIni),
+                        'jadwal' => $attendance->shift?->name ?? '—',
+                        'libur' => $labelLibur,
+                        'keterangan' => null,
+                    ]);
+                    continue;
                 }
 
-                $detail = $detailAbsen
-                    ->concat($barisLibur)
-                    ->sortByDesc(fn ($d) => $d->tanggal->toDateString())
-                    ->values();
+                // 2) Minggu / tanggal merah tanpa presensi: baris libur, tidak dihitung.
+                if ($labelLibur !== null) {
+                    $hari->push((object) [
+                        'tanggal' => $tgl->copy(),
+                        'jam_masuk' => null,
+                        'jam_keluar' => null,
+                        'status' => null,
+                        'jadwal' => '—',
+                        'libur' => $labelLibur,
+                        'keterangan' => null,
+                    ]);
+                    continue;
+                }
+
+                // 3) Hari kerja tanpa presensi: cuti kalau ada izin disetujui, selain itu alpa.
+                $leave = $leaves->first(
+                    fn ($lr) => $key >= Carbon::parse($lr->start_date)->toDateString()
+                        && $key <= Carbon::parse($lr->end_date)->toDateString()
+                );
+
+                if ($leave) {
+                    $status = 'cuti';
+                    $keterangan = ucfirst(str_replace('_', ' ', (string) $leave->leave_type));
+                } elseif ($key < $hariIni) {
+                    $status = 'alpa';
+                    $keterangan = 'Tidak melakukan absensi';
+                } else {
+                    continue; // hari ini / masa depan: belum bisa dinilai
+                }
+
+                $hari->push((object) [
+                    'tanggal' => $tgl->copy(),
+                    'jam_masuk' => null,
+                    'jam_keluar' => null,
+                    'status' => $status,
+                    'jadwal' => '—',
+                    'libur' => null,
+                    'keterangan' => $keterangan,
+                ]);
             }
 
-            // Hitung jumlah hari cuti (dipotong ke rentang bulan yang sedang dilihat,
-            // Minggu dan tanggal merah tidak dihitung).
-            $cutiDays = $approvedLeavesByEmployee->get($employee->id, collect())
-                ->sum(function ($lr) use ($awalBulan, $akhirBulan, $tanggalMerah) {
-                    $mulai = Carbon::parse($lr->start_date)->max($awalBulan);
-                    $akhir = Carbon::parse($lr->end_date)->min($akhirBulan);
-
-                    return $this->countHariKerja($mulai, $akhir, $tanggalMerah);
-                });
+            $hitung = fn (string $status): int => $hari->where('status', $status)->count();
 
             return (object) [
                 'id' => $employee->id,
                 'nama' => $employee->full_name,
                 'tipe' => $employee->employee_type,
                 'cabang' => $employee->branch->name ?? '—',
-                'hadir' => $detailAbsen->where('status', 'tepat_waktu')->count(),
-                'telat' => $detailAbsen->where('status', 'terlambat')->count(),
-                'tidak_checkout' => $detailAbsen->where('status', 'tidak_checkout')->count(),
-                'cuti' => $cutiDays,
-                'alpa' => $detailAbsen->where('status', 'alpa')->count(),
-                'detail' => $detail,
+                'hadir' => $hitung('tepat_waktu'),
+                'telat' => $hitung('terlambat'),
+                'tidak_checkout' => $hitung('tidak_checkout'),
+                'cuti' => $hitung('cuti'),
+                'alpa' => $hitung('alpa'),
+                'detail' => $employeeId !== null
+                    ? $hari->sortByDesc(fn ($d) => $d->tanggal->toDateString())->values()
+                    : collect(),
             ];
         });
     }
@@ -824,28 +851,5 @@ class JadwalKerjaController extends Controller
         $tahunAwal = $tahunTertua ? Carbon::parse($tahunTertua)->year : now()->year;
 
         return range(now()->year + 1, min($tahunAwal, now()->year));
-    }
-
-    /**
-     * Hitung hari kerja pada rentang tanggal: Minggu dan tanggal merah tidak dihitung.
-     *
-     * @param array $tanggalMerah peta ['Y-m-d' => keterangan] dari getHolidayMap()
-     */
-    private function countHariKerja(Carbon $mulai, Carbon $akhir, array $tanggalMerah = []): int
-    {
-        if ($mulai->gt($akhir)) {
-            return 0;
-        }
-
-        $jumlah = 0;
-        for ($tanggal = $mulai->copy(); $tanggal->lte($akhir); $tanggal->addDay()) {
-            if ($tanggal->isSunday() || isset($tanggalMerah[$tanggal->toDateString()])) {
-                continue;
-            }
-
-            $jumlah++;
-        }
-
-        return $jumlah;
     }
 }

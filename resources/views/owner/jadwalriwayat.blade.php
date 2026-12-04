@@ -14,10 +14,26 @@
         @media (max-width:900px) { .rd-summary { grid-template-columns:repeat(2, minmax(0,1fr)); } }
         /* Hari Minggu / tanggal merah */
         .jadwal-approval-table tr.row-libur td { background:rgba(220,38,38,.1); color:#dc2626; }
+        /* Label status per hari */
+        .rd-st { font-weight:600; }
+        .rd-st-tepat_waktu { color:#16a34a; }
+        .rd-st-terlambat, .rd-st-tidak_checkout { color:#b45309; }
+        .rd-st-cuti { color:#2563eb; }
+        .rd-st-alpa { color:#dc2626; }
     </style>
 @endpush
 
 @section('content')
+
+    @php
+        $labelStatus = [
+            'tepat_waktu' => 'Hadir',
+            'terlambat' => 'Telat',
+            'tidak_checkout' => 'Tidak Checkout',
+            'cuti' => 'Cuti',
+            'alpa' => 'Alpa',
+        ];
+    @endphp
 
     <div class="crumb">
       Home <span>›</span> Kehadiran <span>›</span>
@@ -92,8 +108,13 @@
               <td class="mono" {!! $d->libur ? 'style="background:rgba(220,38,38,.1);color:#dc2626;"' : '' !!}>{{ $d->jam_masuk ? \Carbon\Carbon::parse($d->jam_masuk)->format('H:i') : '—' }}</td>
               <td class="mono" {!! $d->libur ? 'style="background:rgba(220,38,38,.1);color:#dc2626;"' : '' !!}>{{ $d->jam_keluar ? \Carbon\Carbon::parse($d->jam_keluar)->format('H:i') : '—' }}</td>
               <td {!! $d->libur ? 'style="background:rgba(220,38,38,.1);color:#dc2626;"' : '' !!}>
-                {{ $d->status ? ucfirst(str_replace('_', ' ', $d->status)) : 'Libur' }}
-                @if($d->libur) &middot; {{ $d->libur }} @endif
+                @if ($d->status)
+                  <span class="rd-st rd-st-{{ $d->status }}">{{ $labelStatus[$d->status] ?? ucfirst(str_replace('_', ' ', $d->status)) }}</span>
+                  @if ($d->keterangan) &middot; {{ $d->keterangan }} @endif
+                @else
+                  Libur
+                @endif
+                @if ($d->libur) &middot; {{ $d->libur }} @endif
               </td>
             </tr>
           @empty
