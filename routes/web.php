@@ -221,6 +221,15 @@ Route::middleware('auth')->group(function () {
 
         Route::post('/payroll/periode', [PayrollController::class, 'updatePeriod'])
             ->name('payroll.update-period');
+        
+        // ----------------------------------------------
+        // Slip Gaji Karyawan (Owner)
+        // ----------------------------------------------
+        Route::get('/slip-karyawan', [PayslipController::class, 'ownerIndex'])
+            ->name('slip-karyawan.index');
+
+        Route::get('/slip-karyawan/{employee}/pdf', [PayslipController::class, 'ownerPdf'])
+            ->name('slip-karyawan.pdf');
 });
 });
 

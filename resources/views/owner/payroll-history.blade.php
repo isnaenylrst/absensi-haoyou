@@ -32,9 +32,13 @@
         </select>
 
         <div style="margin-left:auto; display:flex; gap:8px;">
+            <a href="{{ route('slip-karyawan.index', ['year' => $selectedYear, 'month' => $selectedMonth]) }}"
+               class="btn btn-line btn-sm">
+                Slip Gaji Karyawan
+            </a>
             <a href="{{ route('payroll.history.pdf', ['year' => $selectedYear, 'month' => $selectedMonth]) }}"
                class="btn btn-gold btn-sm">
-                Unduh PDF
+                Unduh Rekap PDF
             </a>
             <a href="{{ route('payroll.index', ['periode' => sprintf('%04d-%02d', $selectedYear, $selectedMonth)]) }}"
                class="btn btn-line btn-sm">
@@ -58,9 +62,11 @@
                 <th>THR</th>
                 <th>Total Diterima</th>
                 <th>Diterbitkan</th>
+                <th>Slip</th>
             </tr>
 
             @forelse ($payslips as $slip)
+                @php $periodeKey = sprintf('%04d-%02d', $slip->period_year, $slip->period_month); @endphp
                 <tr class="payrow">
                     <td>
                         <div style="font-weight:700; font-size:12.5px;">{{ $slip->employee->full_name }}</div>
@@ -76,9 +82,13 @@
                     <td class="mono">Rp {{ number_format($slip->thr, 0, ',', '.') }}</td>
                     <td class="row-total mono">Rp {{ number_format($slip->total_diterima, 0, ',', '.') }}</td>
                     <td class="row-updated">{{ $slip->published_at?->translatedFormat('d M Y, H:i') }}</td>
+                    <td style="white-space:nowrap;">
+                        <a href="{{ route('slip-karyawan.pdf', ['employee' => $slip->employee_id, 'periode' => $periodeKey]) }}"
+                           class="btn btn-line btn-sm">PDF</a>
+                    </td>
                 </tr>
             @empty
-                <tr><td colspan="11" style="text-align:center; color:#9AA0A8;">Tidak ada slip untuk periode ini.</td></tr>
+                <tr><td colspan="12" style="text-align:center; color:#9AA0A8;">Tidak ada slip untuk periode ini.</td></tr>
             @endforelse
 
             @if ($payslips->isNotEmpty())
@@ -87,7 +97,7 @@
                     <td class="row-total mono" style="font-weight:800;">
                         Rp {{ number_format($payslips->sum('total_diterima'), 0, ',', '.') }}
                     </td>
-                    <td></td>
+                    <td colspan="2"></td>
                 </tr>
             @endif
         </table>

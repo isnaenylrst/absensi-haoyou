@@ -104,15 +104,17 @@ ATURAN PAYROLL
     </svg>
     <div>
         <strong>Aturan Payroll:</strong><br>
-        <strong>Karyawan Tetap:</strong> Gaji pokok, bonus kerajinan, bonus kinerja, uang makan, uang bensin, dan potongan telat terisi otomatis dari
-        <a href="{{ route('payroll.master') }}">Pengaturan Gaji</a> dan menu Pengaturan.
-        Yang diinput tiap bulan hanya <strong>Hari Efektif</strong>, dan <strong>THR</strong> saat waktunya dibagikan.<br>
-        
+        <strong>Karyawan Tetap:</strong> Gaji pokok, bonus kerajinan, uang makan, uang bensin, dan potongan telat terisi otomatis dari
+        <a href="{{ route('payroll.master') }}">Pengaturan Gaji</a> dan menu Pengaturan
+        (uang makan &amp; bensin memakai tarif khusus karyawan jika ada, selain itu tarif umum).
+        Yang diinput tiap bulan: <strong>Hari Efektif</strong>, <strong>Bonus Kinerja</strong>, dan <strong>THR</strong> saat waktunya dibagikan.
+        <strong>Catatan Slip</strong> bersifat opsional.
+        Bonus Kinerja, THR, dan Catatan Slip otomatis kembali kosong setelah slip diterbitkan.<br>
+
         <strong>Part Time:</strong> Fee Mengajar + Uang Makan + Uang Bensin.<br>
-        Gaji pokok, uang makan, uang bensin, dan bonus kerajinan sudah diatur sebelumnya dan terisi otomatis.
-        Yang diinput tiap bulan hanya <strong>Hari Efektif</strong>, <strong>Bonus Kinerja</strong>, dan <strong>THR</strong>.<br>
+        Semua nominalnya diinput manual oleh Owner. Catatan Slip bersifat opsional dan kembali kosong setelah slip diterbitkan.<br>
         <strong>Part-time tidak mendapatkan potongan keterlambatan.</strong>
-        Jumlah hari hadir dan potongan keterlambatan dihitung otomatis dari data presensi.
+        Jumlah hari hadir dan potongan keterlambatan karyawan tetap dihitung otomatis dari data presensi.
     </div>
 </div>
 
@@ -129,12 +131,13 @@ KARYAWAN TETAP
         <th>Hari Efektif</th>
         <th>Hari Hadir<br><span style="font-size:10px;">dari absensi</span></th>
         <th>Gaji Pokok<br><span style="font-size:10px;">diterima</span></th>
-        <th>Uang Makan<br><span style="font-size:10px;">Rp{{ number_format($rateMakan, 0, ',', '.') }}/hari</span></th>
-        <th>Uang Bensin<br><span style="font-size:10px;">Rp{{ number_format($rateBensin, 0, ',', '.') }}/hari</span></th>
+        <th>Uang Makan<br><span style="font-size:10px;">umum Rp{{ number_format($rateMakan, 0, ',', '.') }}/hari</span></th>
+        <th>Uang Bensin<br><span style="font-size:10px;">umum Rp{{ number_format($rateBensin, 0, ',', '.') }}/hari</span></th>
         <th>Bonus Kerajinan<br><span style="font-size:10px;">dari pengaturan</span></th>
-        <th>Bonus Kinerja<br><span style="font-size:10px;">dari pengaturan</span></th>
+        <th>Bonus Kinerja<br><span style="font-size:10px;">input bulanan</span></th>
         <th>Potongan Telat</th>
         <th>THR</th>
+        <th>Catatan Slip<br><span style="font-size:10px;">opsional</span></th>
         <th>Total Diterima</th>
         <th></th>
     </tr>
@@ -196,7 +199,8 @@ KARYAWAN TETAP
                         Rp {{ number_format($employee->uang_makan, 0, ',', '.') }}
                     </div>
                     <div style="font-size:10px; color:#888; margin-top:3px;">
-                        Rp{{ number_format($rateMakan, 0, ',', '.') }} × {{ $employee->hari_hadir }}
+                        Rp{{ number_format($employee->tarif_makan, 0, ',', '.') }} × {{ $employee->hari_hadir }}
+                        @if ($employee->makan_custom) <span style="color:#B7791F;">(tarif khusus)</span> @endif
                     </div>
                 </td>
 
@@ -206,11 +210,12 @@ KARYAWAN TETAP
                         Rp {{ number_format($employee->uang_bensin, 0, ',', '.') }}
                     </div>
                     <div style="font-size:10px; color:#888; margin-top:3px;">
-                        Rp{{ number_format($rateBensin, 0, ',', '.') }} × {{ $employee->hari_hadir }}
+                        Rp{{ number_format($employee->tarif_bensin, 0, ',', '.') }} × {{ $employee->hari_hadir }}
+                        @if ($employee->bensin_custom) <span style="color:#B7791F;">(tarif khusus)</span> @endif
                     </div>
                 </td>
 
-               {{-- BONUS KERAJINAN (read-only, dari Pengaturan Gaji) --}}
+                {{-- BONUS KERAJINAN (read-only, dari Pengaturan Gaji) --}}
                 <td>
                     <div style="font-weight:700; white-space:nowrap;">
                         Rp {{ number_format($employee->bonus_kerajinan, 0, ',', '.') }}
@@ -218,12 +223,13 @@ KARYAWAN TETAP
                     <div style="font-size:10px; color:#2F8A5B; margin-top:3px;">🔒 Dari Pengaturan Gaji</div>
                 </td>
 
-                {{-- BONUS KINERJA (read-only, dari Pengaturan Gaji) --}}
+                {{-- BONUS KINERJA (input bulanan, seperti THR) --}}
                 <td>
-                    <div style="font-weight:700; white-space:nowrap;">
-                        Rp {{ number_format($employee->bonus_kinerja, 0, ',', '.') }}
+                    <input type="number" name="bonus_kinerja" class="cell-input" min="0" step="1"
+                           value="{{ $employee->payrollComponent->bonus_kinerja ?? 0 }}" placeholder="0">
+                    <div style="font-size:10px; color:#888; margin-top:3px;">
+                        Isi tiap bulan
                     </div>
-                    <div style="font-size:10px; color:#2F8A5B; margin-top:3px;">🔒 Dari Pengaturan Gaji</div>
                 </td>
 
                 {{-- POTONGAN TELAT --}}
@@ -252,6 +258,14 @@ KARYAWAN TETAP
                     @endif
                 </td>
 
+                {{-- CATATAN OWNER --}}
+                <td>
+                    <textarea name="catatan_slip" class="cell-input" rows="2" maxlength="500"
+                              placeholder="Catatan untuk slip..."
+                              style="width:190px; resize:vertical;">{{ $employee->payrollComponent->catatan_slip ?? '' }}</textarea>
+                    <div style="font-size:10px; color:#888; margin-top:3px;">Tampil di slip bulan ini</div>
+                </td>
+
                 {{-- TOTAL --}}
                 <td>
                     <div class="row-total mono" style="white-space:nowrap; font-weight:800;">
@@ -268,7 +282,7 @@ KARYAWAN TETAP
 
     @empty
         <tr>
-            <td colspan="13" style="text-align:center; color:#9AA0A8; padding:25px;">
+            <td colspan="14" style="text-align:center; color:#9AA0A8; padding:25px;">
                 Belum ada karyawan tetap.
             </td>
         </tr>
@@ -277,7 +291,7 @@ KARYAWAN TETAP
 </div>
 
 {{-- ============================================================
-KARYAWAN PART TIME (tidak berubah)
+KARYAWAN PART TIME
 ============================================================ --}}
 <div class="divider-label">Karyawan Part Time — Fee Mengajar</div>
 
@@ -293,6 +307,7 @@ KARYAWAN PART TIME (tidak berubah)
         <th>Uang Makan</th>
         <th>Uang Bensin</th>
         <th>Total Diterima</th>
+        <th>Catatan Slip<br><span style="font-size:10px;">opsional</span></th>
         <th></th>
     </tr>
 
@@ -342,6 +357,14 @@ KARYAWAN PART TIME (tidak berubah)
                     </div>
                 </td>
 
+                {{-- CATATAN OWNER --}}
+                <td>
+                    <textarea name="catatan_slip" class="cell-input" rows="2" maxlength="500"
+                              placeholder="Catatan untuk slip..."
+                              style="width:190px; resize:vertical;">{{ $pc?->catatan_slip ?? '' }}</textarea>
+                    <div style="font-size:10px; color:#888; margin-top:3px;">Tampil di slip bulan ini</div>
+                </td>
+
                 <td>
                     <button type="submit" class="btn btn-line btn-sm">Simpan</button>
                 </td>
@@ -350,7 +373,7 @@ KARYAWAN PART TIME (tidak berubah)
 
     @empty
         <tr>
-            <td colspan="6" style="text-align:center; color:#9AA0A8; padding:25px;">
+            <td colspan="7" style="text-align:center; color:#9AA0A8; padding:25px;">
                 Belum ada karyawan part-time.
             </td>
         </tr>

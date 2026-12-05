@@ -195,6 +195,11 @@
                     <i class="fa-solid fa-sack-dollar nav-ico"></i>
                     <span>Payroll</span>
                 </a>
+                 {{--Slip Gaji Karyawan --}}
+                <a href="{{ route('slip-karyawan.index') }}" class="nav-item {{ request()->routeIs('slip-karyawan.*') ? 'active' : '' }}" title="Slip Gaji Karyawan">
+                    <i class="fa-solid fa-file-invoice-dollar nav-ico"></i>
+                    <span>Slip Gaji Karyawan</span>
+                </a>
             @endif
 
             {{-- =================================================

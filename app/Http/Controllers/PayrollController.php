@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Attendance;
 use App\Models\AttendanceSetting;
 use App\Models\Employee;
+use App\Models\Holiday;
 use App\Models\PayrollComponent;
 use App\Models\PayrollPeriod;
 use App\Models\Payslip;
@@ -13,7 +14,6 @@ use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
-use App\Models\Holiday;
 
 class PayrollController extends Controller
 {
@@ -93,7 +93,8 @@ class PayrollController extends Controller
     }
 
     /* ============================================================
-     * PENGATURAN GAJI POKOK (MASTER) + BONUS KERAJINAN
+     * PENGATURAN GAJI (MASTER)
+     * Gaji pokok, bonus kerajinan, tarif makan & bensin khusus.
      * ============================================================ */
     public function master(): View
     {
@@ -107,12 +108,11 @@ class PayrollController extends Controller
             ->get();
 
         return view('owner.payroll-master', [
-            'employees'      => $employees,
-            'rateMakan'      => (float) $settings->meal_rate,
-            'rateBensin'     => (float) $settings->transport_rate,
+            'employees'  => $employees,
+            'rateMakan'  => (float) $settings->meal_rate,
+            'rateBensin' => (float) $settings->transport_rate,
         ]);
     }
-
 
     /**
      * Simpan + kunci gaji pokok, atau buka kunci untuk diedit.
@@ -123,15 +123,11 @@ class PayrollController extends Controller
         abort_unless($employee->employee_type === 'tetap', 404);
 
         $data = $request->validate([
-            'action'      => ['required', 'in:save,unlock'],
-            'base_salary' => ['required_if:action,save', 'nullable', 'numeric', 'min:0'],
-        ]);
-
-         $data = $request->validate([
-            'action'          => ['required', 'in:save,unlock'],
-            'base_salary'     => ['required_if:action,save', 'nullable', 'numeric', 'min:0'],
-            'bonus_kerajinan' => ['nullable', 'numeric', 'min:0'],
-            'bonus_kinerja'   => ['nullable', 'numeric', 'min:0'],
+            'action'                => ['required', 'in:save,unlock'],
+            'base_salary'           => ['required_if:action,save', 'nullable', 'numeric', 'min:0'],
+            'bonus_kerajinan'       => ['nullable', 'numeric', 'min:0'],
+            'meal_rate_custom'      => ['nullable', 'numeric', 'min:0'],
+            'transport_rate_custom' => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $component = PayrollComponent::firstOrNew(['employee_id' => $employee->id]);
@@ -146,26 +142,38 @@ class PayrollController extends Controller
             return back()->with('success', "Data gaji {$employee->full_name} dibuka. Silakan ubah lalu simpan.");
         }
 
-
         // ---- SIMPAN & KUNCI ----
-          if ($component->exists && $component->gaji_locked) {
+        if ($component->exists && $component->gaji_locked) {
             return back()->withErrors([
                 'gaji' => "Data gaji {$employee->full_name} masih terkunci. Klik Edit terlebih dahulu.",
             ]);
         }
 
-        $component->base_salary     = $data['base_salary'];
-        $component->bonus_kerajinan = $data['bonus_kerajinan'] ?? 0;
-        $component->bonus_kinerja   = $data['bonus_kinerja'] ?? 0;
-        $component->gaji_locked     = true;
-        $component->effective_date  = now()->format('Y-m-d');
+        if (!$component->exists) {
+            $settings = AttendanceSetting::current();
+            $component->fill([
+                'meal_rate'      => (float) ($settings->meal_rate ?? 0),
+                'transport_rate' => (float) ($settings->transport_rate ?? 0),
+                'allowance'      => 0,
+                'thr_active'     => false,
+            ]);
+        }
+
+        $component->base_salary           = $data['base_salary'];
+        $component->bonus_kerajinan       = $data['bonus_kerajinan'] ?? 0;
+        // Kosong = NULL = ikut tarif di menu Pengaturan
+        $component->meal_rate_custom      = $data['meal_rate_custom'] ?? null;
+        $component->transport_rate_custom = $data['transport_rate_custom'] ?? null;
+        $component->gaji_locked           = true;
+        $component->effective_date        = now()->format('Y-m-d');
         $component->save();
 
         return back()->with('success', "Data gaji {$employee->full_name} disimpan dan dikunci.");
     }
+
     /* ============================================================
-     * INPUT BULANAN: Bonus Kinerja + THR (tetap)
-     *                Fee/Makan/Bensin (part time)
+     * INPUT BULANAN: Bonus Kinerja + THR + Catatan (tetap)
+     *                Fee/Makan/Bensin + Catatan (part time)
      * ============================================================ */
     public function updateComponent(Request $request, Employee $employee): RedirectResponse
     {
@@ -173,12 +181,14 @@ class PayrollController extends Controller
 
         $data = $request->validate([
             'thr_manual'     => ['nullable', 'numeric', 'min:0'],
+            'bonus_kinerja'  => ['nullable', 'numeric', 'min:0'], // khusus tetap
+            'catatan_slip'   => ['nullable', 'string', 'max:500'],
             'base_salary'    => ['nullable', 'numeric', 'min:0'], // khusus part time
             'meal_rate'      => ['nullable', 'numeric', 'min:0'], // khusus part time
             'transport_rate' => ['nullable', 'numeric', 'min:0'], // khusus part time
         ]);
 
-        /* ---------- PART TIME (tidak berubah) ---------- */
+        /* ---------- PART TIME ---------- */
         if ($employee->employee_type === 'part_time') {
 
             PayrollComponent::updateOrCreate(
@@ -192,6 +202,7 @@ class PayrollController extends Controller
                     'bonus_kinerja'   => 0,
                     'thr_active'      => false,
                     'effective_date'  => now()->format('Y-m-d'),
+                    'catatan_slip'    => $data['catatan_slip'] ?? null,
                 ]
             );
 
@@ -199,8 +210,8 @@ class PayrollController extends Controller
         }
 
         /* ---------- KARYAWAN TETAP ----------
-         * Gaji pokok TIDAK diubah di sini (diatur di halaman Pengaturan Gaji).
-         * Hanya bonus kinerja dan THR yang diinput tiap bulan.
+         * Gaji pokok, bonus kerajinan, tarif makan/bensin diatur di Pengaturan Gaji.
+         * Yang diinput tiap bulan: bonus kinerja, THR, dan catatan slip.
          */
         $component = PayrollComponent::firstOrNew(['employee_id' => $employee->id]);
 
@@ -217,6 +228,7 @@ class PayrollController extends Controller
 
         $component->bonus_kinerja  = $data['bonus_kinerja'] ?? 0;
         $component->thr_manual     = $data['thr_manual'] ?? 0;
+        $component->catatan_slip   = $data['catatan_slip'] ?? null;
         $component->effective_date = now()->format('Y-m-d');
         $component->save();
 
@@ -226,7 +238,7 @@ class PayrollController extends Controller
     /* ============================================================
      * PUBLISH SEMUA PAYROLL
      * ============================================================ */
-        public function publishAll(Request $request): RedirectResponse
+    public function publishAll(Request $request): RedirectResponse
     {
         $this->authorizeOwner();
 
@@ -267,8 +279,9 @@ class PayrollController extends Controller
                 $gajiPokok         = (float) ($component->base_salary ?? 0);
                 $hariHadir         = (int) $data->hari_hadir;
                 $gajiPokokDiterima = $hariEfektif > 0 ? ($gajiPokok / $hariEfektif) * $hariHadir : 0;
-                $uangMakan         = (float) $settings->meal_rate * $hariHadir;
-                $uangBensin        = (float) $settings->transport_rate * $hariHadir;
+                // Tarif: khusus karyawan (jika ada) atau default Pengaturan
+                $uangMakan         = (float) $data->tarif_makan * $hariHadir;
+                $uangBensin        = (float) $data->tarif_bensin * $hariHadir;
                 $bonusKinerja      = (float) ($component->bonus_kinerja ?? 0);
                 $thr               = (float) $data->thr;
                 $potongan          = (float) $data->potongan_telat;
@@ -284,6 +297,9 @@ class PayrollController extends Controller
 
                 $pendapatan = $gajiPokokDiterima + $uangMakan + $uangBensin
                             + $bonusKerajinan + $bonusKinerja + $thr;
+
+                // Catatan Owner. Jika kosong saat terbit ulang, pertahankan catatan slip sebelumnya
+                $catatan = $this->resolveCatatan($employee, $component, $periode);
 
                 Payslip::updateOrCreate(
                     [
@@ -307,14 +323,20 @@ class PayrollController extends Controller
                         'total_pendapatan'     => $pendapatan,
                         'total_potongan'       => $potongan,
                         'total_diterima'       => $pendapatan - $potongan,
+                        'catatan_owner'        => $catatan,
                         'published_at'         => now(),
                     ]
                 );
 
-                $component->update(['thr_manual' => 0]);
+                // Input bulanan direset setelah terbit
+                $component->update([
+                    'thr_manual'    => 0,
+                    'bonus_kinerja' => 0,
+                    'catatan_slip'  => null,
+                ]);
             }
 
-            /* ---------- PART TIME (tidak berubah) ---------- */
+            /* ---------- PART TIME ---------- */
             else {
 
                 $component   = $employee->payrollComponent;
@@ -322,6 +344,8 @@ class PayrollController extends Controller
                 $uangMakan   = (float) ($component->meal_rate ?? 0);
                 $uangBensin  = (float) ($component->transport_rate ?? 0);
                 $pendapatan  = $feeMengajar + $uangMakan + $uangBensin;
+
+                $catatan = $this->resolveCatatan($employee, $component, $periode);
 
                 Payslip::updateOrCreate(
                     [
@@ -342,9 +366,13 @@ class PayrollController extends Controller
                         'total_pendapatan' => $pendapatan,
                         'total_potongan'   => 0,
                         'total_diterima'   => $pendapatan,
+                        'catatan_owner'    => $catatan,
                         'published_at'     => now(),
                     ]
                 );
+
+                // Catatan bulanan direset setelah terbit
+                $component->update(['catatan_slip' => null]);
             }
         }
 
@@ -424,7 +452,43 @@ class PayrollController extends Controller
     {
         abort_unless(auth()->user()->role === 'owner', 403);
     }
-        /**
+
+    /**
+     * Catatan Owner untuk slip. Pakai catatan input bulan ini;
+     * jika kosong, pertahankan catatan slip periode yang sama (terbit ulang).
+     */
+    private function resolveCatatan(Employee $employee, PayrollComponent $component, Carbon $periode): ?string
+    {
+        $catatan = trim((string) ($component->catatan_slip ?? ''));
+
+        if ($catatan === '') {
+            $catatan = (string) Payslip::where('employee_id', $employee->id)
+                ->where('period_month', $periode->month)
+                ->where('period_year', $periode->year)
+                ->value('catatan_owner');
+        }
+
+        return $catatan !== '' ? $catatan : null;
+    }
+
+    /**
+     * Tarif uang makan per hari: khusus karyawan jika diisi, selain itu default Pengaturan.
+     */
+    private function tarifMakan(?PayrollComponent $component, AttendanceSetting $settings): float
+    {
+        return ($component && $component->meal_rate_custom !== null)
+            ? (float) $component->meal_rate_custom
+            : (float) $settings->meal_rate;
+    }
+
+    private function tarifBensin(?PayrollComponent $component, AttendanceSetting $settings): float
+    {
+        return ($component && $component->transport_rate_custom !== null)
+            ? (float) $component->transport_rate_custom
+            : (float) $settings->transport_rate;
+    }
+
+    /**
      * Tanggal (angka hari) saat karyawan terlambat, urut naik.
      * Kriteria sama dengan perhitungan potongan telat.
      */
@@ -546,6 +610,9 @@ class PayrollController extends Controller
 
         $thr = $thrAktif ? (float) ($component->thr_manual ?? 0) : 0;
 
+        $tarifMakan  = $this->tarifMakan($component, $settings);
+        $tarifBensin = $this->tarifBensin($component, $settings);
+
         $employee->hari_efektif       = $hariEfektif;
         $employee->hari_hadir         = $hariHadir;
         $employee->jumlah_telat       = $jumlahTelat;
@@ -555,14 +622,19 @@ class PayrollController extends Controller
         $employee->thr                = $thr;
         $employee->gaji_locked        = (bool) ($component->gaji_locked ?? false);
 
-        $employee->uang_makan  = (float) $settings->meal_rate * $hariHadir;
-        $employee->uang_bensin = (float) $settings->transport_rate * $hariHadir;
+        $employee->tarif_makan   = $tarifMakan;
+        $employee->tarif_bensin  = $tarifBensin;
+        $employee->makan_custom  = $component && $component->meal_rate_custom !== null;
+        $employee->bensin_custom = $component && $component->transport_rate_custom !== null;
+
+        $employee->uang_makan  = $tarifMakan * $hariHadir;
+        $employee->uang_bensin = $tarifBensin * $hariHadir;
 
         $employee->gaji_pokok_diterima = $hariEfektif > 0
             ? ($gajiPokok / $hariEfektif) * $hariHadir
             : 0;
 
-       // Bonus diatur di Pengaturan Gaji (terkunci per karyawan)
+        // Bonus kerajinan: dari Pengaturan Gaji. Bonus kinerja: input bulanan.
         $employee->bonus_kerajinan = (float) ($component->bonus_kerajinan ?? 0);
         $employee->bonus_kinerja   = (float) ($component->bonus_kinerja ?? 0);
 

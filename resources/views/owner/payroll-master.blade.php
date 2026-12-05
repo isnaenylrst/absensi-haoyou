@@ -20,18 +20,22 @@
 
 <div class="owner-panel-note" style="margin-bottom:18px;">
     <div>
-        <strong>Cara kerja:</strong> gaji pokok, bonus kerajinan, dan bonus kinerja tiap karyawan diisi di halaman ini lalu <strong>dikunci</strong>.
+        <strong>Cara kerja:</strong> gaji pokok, bonus kerajinan, serta uang makan &amp; uang bensin per hari diisi di halaman ini lalu <strong>dikunci</strong>.
         Setiap bulan nominalnya otomatis dipakai di halaman Payroll.
         Untuk mengubahnya, klik <strong>Edit</strong>, ubah nominal, lalu <strong>Simpan &amp; Kunci</strong>.
+        <br>
+        <strong>Uang makan &amp; bensin:</strong> kosongkan jika karyawan mengikuti tarif umum di menu Pengaturan. Isi hanya untuk karyawan yang tarifnya berbeda.
+        <br>
+        <strong>Bonus kinerja</strong> berbeda tiap bulan, jadi diinput di halaman Payroll (seperti THR).
         <br>
         Slip gaji yang sudah diterbitkan tidak berubah meskipun data diedit.
     </div>
 </div>
 
 {{-- ============================================================
-TARIF PER HARI (info saja, diatur di menu Pengaturan)
+TARIF DEFAULT (info saja, diatur di menu Pengaturan)
 ============================================================ --}}
-<div class="divider-label" style="margin-top:0;">Tarif per Hari Hadir</div>
+<div class="divider-label" style="margin-top:0;">Tarif Umum per Hari Hadir</div>
 
 <div style="display:flex; gap:12px; flex-wrap:wrap; margin-bottom:22px;">
     <div style="background:#fff; border:1px solid #EDEEF0; border-radius:10px; padding:12px 16px; min-width:200px;">
@@ -50,27 +54,29 @@ TARIF PER HARI (info saja, diatur di menu Pengaturan)
 {{-- ============================================================
 GAJI & BONUS PER KARYAWAN
 ============================================================ --}}
-<div class="divider-label">Gaji dan Bonus per Karyawan</div>
+<div class="divider-label">Gaji dan Tarif per Karyawan</div>
 
 <div class="table-wrap">
     <table class="paytable">
         <tr>
             <th>Karyawan</th>
             <th>Gaji Pokok / Bulan</th>
+            <th>Uang Makan / Hari<br><span style="font-size:10px;">kosong = tarif umum</span></th>
+            <th>Uang Bensin / Hari<br><span style="font-size:10px;">kosong = tarif umum</span></th>
             <th>Bonus Kerajinan / Bulan</th>
-            <th>Bonus Kinerja / Bulan</th>
             <th>Status</th>
             <th></th>
         </tr>
 
         @forelse ($employees as $employee)
             @php
-                $pc      = $employee->payrollComponent;
-                $locked  = (bool) ($pc?->gaji_locked ?? false);
-                $gaji    = (int) ($pc?->base_salary ?? 0);
+                $pc        = $employee->payrollComponent;
+                $locked    = (bool) ($pc?->gaji_locked ?? false);
+                $gaji      = (int) ($pc?->base_salary ?? 0);
                 $kerajinan = (int) ($pc?->bonus_kerajinan ?? 0);
-                $kinerja = (int) ($pc?->bonus_kinerja ?? 0);
-                $formId  = 'gaji-form-' . $employee->id;
+                $makanCustom  = $pc?->meal_rate_custom !== null ? (int) $pc->meal_rate_custom : '';
+                $bensinCustom = $pc?->transport_rate_custom !== null ? (int) $pc->transport_rate_custom : '';
+                $formId    = 'gaji-form-' . $employee->id;
             @endphp
 
             <tr class="payrow">
@@ -89,14 +95,28 @@ GAJI & BONUS PER KARYAWAN
                 </td>
 
                 <td>
-                    <input type="number" name="bonus_kerajinan" form="{{ $formId }}"
-                           class="cell-input" min="0" step="1000" value="{{ $kerajinan }}"
-                           style="width:130px;" {{ $locked ? 'disabled' : '' }}>
+                    <input type="number" name="meal_rate_custom" form="{{ $formId }}"
+                           class="cell-input" min="0" step="1000" value="{{ $makanCustom }}"
+                           placeholder="{{ (int) $rateMakan }}"
+                           style="width:120px;" {{ $locked ? 'disabled' : '' }}>
+                    <div style="font-size:10px; color:#888; margin-top:3px;">
+                        {{ $makanCustom === '' ? 'Ikut tarif umum' : 'Tarif khusus' }}
+                    </div>
                 </td>
 
                 <td>
-                    <input type="number" name="bonus_kinerja" form="{{ $formId }}"
-                           class="cell-input" min="0" step="1000" value="{{ $kinerja }}"
+                    <input type="number" name="transport_rate_custom" form="{{ $formId }}"
+                           class="cell-input" min="0" step="1000" value="{{ $bensinCustom }}"
+                           placeholder="{{ (int) $rateBensin }}"
+                           style="width:120px;" {{ $locked ? 'disabled' : '' }}>
+                    <div style="font-size:10px; color:#888; margin-top:3px;">
+                        {{ $bensinCustom === '' ? 'Ikut tarif umum' : 'Tarif khusus' }}
+                    </div>
+                </td>
+
+                <td>
+                    <input type="number" name="bonus_kerajinan" form="{{ $formId }}"
+                           class="cell-input" min="0" step="1000" value="{{ $kerajinan }}"
                            style="width:130px;" {{ $locked ? 'disabled' : '' }}>
                 </td>
 
@@ -132,7 +152,7 @@ GAJI & BONUS PER KARYAWAN
             </tr>
         @empty
             <tr>
-                <td colspan="6" style="text-align:center; color:#9AA0A8; padding:25px;">
+                <td colspan="7" style="text-align:center; color:#9AA0A8; padding:25px;">
                     Belum ada karyawan tetap.
                 </td>
             </tr>

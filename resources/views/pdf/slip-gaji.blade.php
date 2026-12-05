@@ -7,7 +7,7 @@
         @page { margin: 30px 36px; }
 
         body {
-            font-family: 'Helvetica', sans-serif;
+            font-family: 'DejaVu Sans', sans-serif;
             color: #22262B;
             font-size: 12px;
         }
@@ -351,7 +351,14 @@
             </tr>
         </table>
     </div>
-
+   
+    {{-- CATATAN OWNER --}}
+    @if (!empty($payslip->catatan_owner))
+        <div style="margin-top:16px; padding:10px 12px; border:1px solid #F5D9A0; background:#FFF8EA; font-size:10.5px; color:#5A4A1F;">
+            <strong>Catatan dari Owner:</strong><br>
+            {!! nl2br(e($payslip->catatan_owner)) !!}
+        </div>
+    @endif
 
     {{-- CATATAN PART TIME --}}
     @if ($employee->employee_type === 'part_time')

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AttendanceSetting;
+use App\Models\Employee;
 use App\Models\PayrollComponent;
 use App\Models\Payslip;
 use App\Models\ThrRecord;
@@ -51,6 +52,77 @@ class PayslipController extends Controller
 
         abort_if(!$payslip, 404, 'Slip gaji periode ini belum diterbitkan.');
 
+        return $this->makePdf($employee, $payslip);
+    }
+
+    /* ============================================================
+     * OWNER: lihat & unduh slip gaji semua karyawan
+     * ============================================================ */
+
+    /**
+     * Daftar slip gaji seluruh karyawan per periode (?year=&month=).
+     */
+    public function ownerIndex(Request $request): View
+    {
+        abort_unless(auth()->user()->role === 'owner', 403);
+
+        $periods = Payslip::selectRaw('period_year, period_month')
+            ->distinct()
+            ->orderByDesc('period_year')
+            ->orderByDesc('period_month')
+            ->get();
+
+        $selectedYear  = (int) $request->query('year', optional($periods->first())->period_year);
+        $selectedMonth = (int) $request->query('month', optional($periods->first())->period_month);
+
+        $payslips = collect();
+
+        if ($selectedYear && $selectedMonth) {
+            $payslips = Payslip::with('employee')
+                ->whereHas('employee')
+                ->where('period_year', $selectedYear)
+                ->where('period_month', $selectedMonth)
+                ->get()
+                ->sortBy(fn ($p) => mb_strtolower($p->employee->full_name))
+                ->values();
+        }
+
+        $periodeLabel = ($selectedYear && $selectedMonth)
+            ? Carbon::createFromDate($selectedYear, $selectedMonth, 1)->translatedFormat('F Y')
+            : null;
+
+        return view('owner.slip-karyawan', [
+            'periods'       => $periods,
+            'payslips'      => $payslips,
+            'selectedYear'  => $selectedYear,
+            'selectedMonth' => $selectedMonth,
+            'periodeLabel'  => $periodeLabel,
+        ]);
+    }
+
+    /**
+     * PDF slip gaji satu karyawan. ?periode=YYYY-MM, ?lihat=1 untuk buka di tab (tanpa unduh).
+     */
+    public function ownerPdf(Request $request, Employee $employee): Response
+    {
+        abort_unless(auth()->user()->role === 'owner', 403);
+
+        $payslip = $this->resolvePayslip($employee, $request->query('periode'), false);
+
+        abort_if(!$payslip, 404, 'Slip gaji periode ini belum diterbitkan.');
+
+        return $this->makePdf($employee, $payslip, $request->boolean('lihat'));
+    }
+
+    /* ============================================================
+     * HELPER
+     * ============================================================ */
+
+    /**
+     * Bangun PDF slip gaji (dipakai karyawan & owner).
+     */
+    private function makePdf(Employee $employee, Payslip $payslip, bool $inline = false): Response
+    {
         $data = $this->buildPayslipData($employee, $payslip);
 
         $pdf = Pdf::loadView('pdf.slip-gaji', $data)->setPaper('a4', 'portrait');
@@ -59,7 +131,7 @@ class PayslipController extends Controller
             .str_pad($payslip->period_month, 2, '0', STR_PAD_LEFT).'-'
             .$payslip->period_year.'.pdf';
 
-        return $pdf->download($filename);
+        return $inline ? $pdf->stream($filename) : $pdf->download($filename);
     }
 
     /**
@@ -80,7 +152,7 @@ class PayslipController extends Controller
             }
         }
 
-        return $this->latestPayslip($employee);
+        return $fallbackLatest ? $this->latestPayslip($employee) : null;
     }
 
     private function latestPayslip($employee): ?Payslip
@@ -198,8 +270,8 @@ class PayslipController extends Controller
                 $tarifMakan = (float) $payslip->uang_makan / $payslip->hari_hadir;
                 $tarifBensin = (float) $payslip->uang_bensin / $payslip->hari_hadir;
             } else {
-                $tarifMakan = (float) ($payrollComponent->meal_rate ?? 0);
-                $tarifBensin = (float) ($payrollComponent->transport_rate ?? 0);
+                $tarifMakan = (float) ($payrollComponent->meal_rate_custom ?? $settings->meal_rate ?? 0);
+                $tarifBensin = (float) ($payrollComponent->transport_rate_custom ?? $settings->transport_rate ?? 0);
             }
 
             $keterangan = $this->buildKeterangan($payslip);

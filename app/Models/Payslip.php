@@ -28,6 +28,7 @@ class Payslip extends Model
         'bonus_kerajinan',
         'bonus_kerajinan_awal',
         'bonus_kinerja',
+        'catatan_owner',
 
         'potongan_telat',
         'thr',

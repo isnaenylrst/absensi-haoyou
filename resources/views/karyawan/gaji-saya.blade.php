@@ -367,7 +367,20 @@
 
             @endif
 
-
+            {{-- CATATAN OWNER --}}
+            @if (!empty($payslip->catatan_owner))
+                <div class="note-box" style="margin-top:12px;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8A6212" stroke-width="2" style="flex-shrink:0; margin-top:1px;">
+                        <circle cx="12" cy="12" r="9"/>
+                        <path d="M12 8v5M12 16h.01"/>
+                    </svg>
+                    <div>
+                        <strong>Catatan dari Owner:</strong><br>
+                        {!! nl2br(e($payslip->catatan_owner)) !!}
+                    </div>
+                </div>
+            @endif
+            
             {{-- KERAHASIAAN GAJI (semua karyawan) --}}
             <div style="display:flex; gap:8px; align-items:flex-start; margin-top:12px; padding:10px 12px; background:#FDF1EF; border:1px solid #F3D0CA; border-radius:10px; font-size:12px; color:#B5392B;">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#B5392B" stroke-width="2" style="flex-shrink:0; margin-top:1px;">
